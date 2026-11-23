@@ -162,7 +162,35 @@
   #monPanel .mp-x{ background:none; border:0; color:#fff; font-size:16px; cursor:pointer; padding:0 4px; }
   /* iframe 以 2 倍尺寸渲染再縮小 0.5：監視器用手機橫向版面呈現，縮小後依然清晰 */
   #monPanel .mp-body{ width:100%; aspect-ratio:16/10; overflow:hidden; position:relative; background:#000; }
-  #monPanel iframe{ width:200%; height:200%; transform:scale(.5); transform-origin:0 0; border:0; display:block; background:#000; pointer-events:none; }
+  /* 情境中的監視器可直接操作（對齊 Lumeto）：學員點面板上的按鈕（12 導程、警報、靜音、量壓等）即生效 */
+  #monPanel iframe{ width:200%; height:200%; transform:scale(.5); transform-origin:0 0; border:0; display:block; background:#000; pointer-events:auto; }
+  #monPanel .mp-hint{ font-size:10px; color:#8ab4f8; padding:3px 10px 5px; background:#0e1320; }
+  /* 床頭 CPR 循環計時器：每 2 分鐘提醒換手＋判讀心律 */
+  #cprTimer{ position:fixed; left:12px; top:112px; z-index:43; width:188px; background:#0b0f16ee; color:#fff;
+    border:1px solid #2b3647; border-radius:12px; box-shadow:0 8px 24px #000a; overflow:hidden; display:none; font-variant-numeric:tabular-nums; }
+  #cprTimer .ct-head{ display:flex; align-items:center; justify-content:space-between; padding:5px 10px; background:#141b26; font-size:12px; color:#9ec1ff; }
+  #cprTimer .ct-x{ background:none; border:0; color:#9aa7b8; font-size:15px; cursor:pointer; }
+  #cprTimer .ct-body{ padding:8px 10px 11px; text-align:center; }
+  #cprTimer .ct-big{ font-size:30px; font-weight:800; line-height:1.1; }
+  #cprTimer .ct-sub{ font-size:11px; color:#9aa7b8; margin-top:2px; }
+  #cprTimer .ct-ring{ height:5px; background:#1e2735; border-radius:3px; margin-top:7px; overflow:hidden; }
+  #cprTimer .ct-ring i{ display:block; height:100%; background:#2b7de9; width:0%; transition:width .9s linear; }
+  #cprTimer.alert{ animation:ctFlash .6s ease-in-out 4; border-color:#ff5a4d; }
+  #cprTimer.alert .ct-big{ color:#ff6b5e; }
+  @keyframes ctFlash{ 0%,100%{ box-shadow:0 8px 24px #000a; } 50%{ box-shadow:0 0 0 3px #ff5a4d99,0 8px 24px #000a; } }
+  /* 教學鷹架白板：隨關卡更新提示 */
+  #scaffold{ position:fixed; right:12px; top:112px; z-index:43; width:clamp(210px,22vw,270px);
+    background:#f7f4e8; color:#2a2a28; border:1px solid #d8d2bd; border-radius:12px; box-shadow:0 8px 24px #0007; overflow:hidden; display:none; }
+  #scaffold .wb-head{ display:flex; align-items:center; justify-content:space-between; padding:6px 11px;
+    background:#2f6e52; color:#fff; font-size:12.5px; font-weight:700; letter-spacing:.3px; }
+  #scaffold .wb-x{ background:none; border:0; color:#cfe8da; font-size:15px; cursor:pointer; }
+  #scaffold .wb-body{ padding:10px 12px 12px; font-size:13px; line-height:1.6;
+    font-family:"Noto Sans TC","PingFang TC",sans-serif; }
+  #scaffold .wb-body h4{ margin:0 0 5px; font-size:13.5px; color:#1f5a40; }
+  #scaffold .wb-body ul{ margin:0; padding-left:17px; }
+  #scaffold .wb-body li{ margin:3px 0; }
+  #scaffold .wb-body .wb-done{ color:#8a9a8e; text-decoration:line-through; }
+  #scaffold .wb-body .wb-note{ margin-top:8px; padding-top:7px; border-top:1px dashed #cfc7ac; color:#6b6450; font-size:12px; }
   .card .head{ padding:16px 20px; border-bottom:1px solid #eee; font-weight:700; font-size:17px; display:flex; align-items:center; gap:8px; }
   .card .body{ padding:20px; font-size:15px; line-height:1.7; }
   .card .body img,.card .body video{ max-width:100%; border-radius:10px; margin:10px 0; }
@@ -276,6 +304,7 @@
 <div id="monPanel">
   <div class="mp-head"><span>🖥️ 生理監視器 <b id="mpCode"></b></span><button class="mp-x" id="monPanelX">✕</button></div>
   <div class="mp-body"><iframe id="monPanelFrame" allow="autoplay"></iframe></div>
+  <div class="mp-hint">可直接點監視器上的按鈕操作（12 導程／警報／靜音／量壓）</div>
 </div>
 
 <!-- 團隊模式：成員清單 + 即時動態 + 教師 TRM 標記 -->
@@ -305,6 +334,18 @@
 
 <!-- 挑戰關卡 HUD -->
 <div id="stageBar"></div>
+<div id="cprTimer">
+  <div class="ct-head"><span>⏱ CPR 循環計時</span><button class="ct-x" id="cprTimerX">✕</button></div>
+  <div class="ct-body">
+    <div class="ct-big" id="ctClock">2:00</div>
+    <div class="ct-sub" id="ctSub">下一次換手倒數 ─ 第 1 循環</div>
+    <div class="ct-ring"><i id="ctRing"></i></div>
+  </div>
+</div>
+<div id="scaffold">
+  <div class="wb-head"><span>🧑‍🏫 教學白板</span><button class="wb-x" id="scaffoldX">✕</button></div>
+  <div class="wb-body" id="scaffoldBody"></div>
+</div>
 
 <div id="cpAvatarWrap"><div id="cpAvatar"></div></div>
 <div id="chatPanel">
@@ -765,6 +806,7 @@ function checkStages(){
     });
   }
   renderStageBar();
+  renderScaffold();
   if(viewer) drawMarkers();
 }
 function renderStageBar(){
@@ -806,6 +848,84 @@ function renderStageBar(){
   bar.innerHTML = `${track}關卡 ${idx+1}/${ss.length}：<b>${esc2(st.title)}</b> ─ 任務 ${doneN}/${(st.tasks||[]).length}${timer}${fight}${lane}`;
 }
 setInterval(()=>{ if(stagesOf().length && startTime) renderStageBar(); }, 1000);
+
+/* ---------- 床頭 CPR 循環計時器：每 2 分鐘提醒換手＋判讀心律 ---------- */
+const CPR_CYCLE = 120;                 // 每循環 120 秒（2 分鐘）
+let cprTimer = { on:false, start:0, cycle:0, raf:0, lastAlert:-1 };
+function startCprTimer(){
+  if(cprTimer.on) return;
+  cprTimer = { on:true, start:Date.now(), cycle:0, raf:0, lastAlert:-1 };
+  $("cprTimer").style.display = "block";
+  tickCprTimer();
+}
+function stopCprTimer(){
+  cprTimer.on = false; cancelAnimationFrame(cprTimer.raf);
+  $("cprTimer").style.display = "none"; $("cprTimer").classList.remove("alert");
+}
+function tickCprTimer(){
+  if(!cprTimer.on) return;
+  const elapsed = (Date.now()-cprTimer.start)/1000;
+  const cyc = Math.floor(elapsed/CPR_CYCLE);
+  const into = elapsed - cyc*CPR_CYCLE;
+  const left = Math.max(0, CPR_CYCLE - into);
+  $("ctClock").textContent = Math.floor(left/60)+":"+String(Math.floor(left%60)).padStart(2,"0");
+  $("ctSub").textContent = `下一次換手倒數 ─ 第 ${cyc+1} 循環`;
+  $("ctRing").style.width = (100*into/CPR_CYCLE).toFixed(1)+"%";
+  // 跨過一個循環邊界 → 提醒換手＋判讀心律（每個循環只提醒一次）
+  if(cyc>0 && cyc!==cprTimer.lastAlert){
+    cprTimer.lastAlert = cyc;
+    const bar = $("cprTimer"); bar.classList.remove("alert"); void bar.offsetWidth; bar.classList.add("alert");
+    toast(`⚠️ 第 ${cyc} 循環結束（${cyc*2} 分鐘）：換手壓胸、重新判讀心律`);
+    try{ beepCpr(); }catch(e){}
+  }
+  cprTimer.raf = requestAnimationFrame(tickCprTimer);
+}
+let _ac = null;
+function beepCpr(){
+  _ac = _ac || new (window.AudioContext||window.webkitAudioContext)();
+  [0,180,360].forEach(d=>{ const o=_ac.createOscillator(), g=_ac.createGain();
+    o.frequency.value=880; o.connect(g); g.connect(_ac.destination);
+    const t=_ac.currentTime+d/1000; g.gain.setValueAtTime(.001,t); g.gain.exponentialRampToValueAtTime(.25,t+.01);
+    g.gain.exponentialRampToValueAtTime(.001,t+.12); o.start(t); o.stop(t+.13); });
+}
+$("cprTimerX").onclick = stopCprTimer;
+
+/* ---------- 教學鷹架白板：隨關卡更新；鷹架文字由教案 tour.whiteboard / stage.scaffold 提供 ---------- */
+let scaffoldClosed = false;
+$("scaffoldX").onclick = ()=>{ scaffoldClosed = true; $("scaffold").style.display="none"; };
+function renderScaffold(){
+  const wb = $("scaffold"), body = $("scaffoldBody");
+  if(scaffoldClosed){ wb.style.display="none"; return; }
+  const ss = stagesOf();
+  const gtitle = (tour.whiteboard && tour.whiteboard.title) || "教學鷹架";
+  let html = "", shown = false;
+  if(ss.length){
+    const idx = Math.min(curStageIdx(), ss.length-1);
+    const st = ss[idx];
+    const sc = st.scaffold;   // 字串，或 {title, steps:[], note}
+    if(sc){
+      shown = true;
+      const o = (typeof sc==="string") ? { steps:[sc] } : sc;
+      html += `<h4>關卡 ${idx+1}：${esc2(o.title||st.title||"")}</h4>`;
+      if(Array.isArray(o.steps) && o.steps.length){
+        html += "<ul>"+o.steps.map(s=>{
+          const m = /^\[x\]\s*/i.test(s); const txt = s.replace(/^\[x?\]\s*/i,"");
+          const auto = curStageIdx()>idx;   // 已過的關卡整體打勾
+          return `<li class="${(m||auto)?'wb-done':''}">${esc2(txt)}</li>`;
+        }).join("")+"</ul>";
+      }
+      if(o.note) html += `<div class="wb-note">💡 ${esc2(o.note)}</div>`;
+    }
+  }
+  // 教案層級的固定鷹架（無關卡或關卡未設 scaffold 時）
+  if(!shown && tour.whiteboard && Array.isArray(tour.whiteboard.steps)){
+    shown = true;
+    html += `<h4>${esc2(gtitle)}</h4><ul>`+tour.whiteboard.steps.map(s=>`<li>${esc2(s)}</li>`).join("")+"</ul>";
+    if(tour.whiteboard.note) html += `<div class="wb-note">💡 ${esc2(tour.whiteboard.note)}</div>`;
+  }
+  if(!shown){ wb.style.display="none"; return; }
+  body.innerHTML = html; wb.style.display="block";
+}
 // 隊內文字聊天（遠端連線溝通；訊息也會浮在該成員 Avatar 頭上）
 function sendTeamChat(){
   const t = $("tpChat").value.trim(); if(!t || !team) return;
@@ -1135,6 +1255,8 @@ function runActions(actions, h){
     else if(verb==="openMonitor"){ openMonitorPopup(h); }
     else if(verb==="openPatient" || verb==="patient"){ openPatientChat(a, h); }
     else if(verb==="finish"){ showDebrief(); }
+    else if(verb==="cprTimer"){ const act=a.action||a.mode||"start";
+      if(act==="stop") stopCprTimer(); else startCprTimer(); }
   }
   if(needRedraw) drawMarkers();
 }
