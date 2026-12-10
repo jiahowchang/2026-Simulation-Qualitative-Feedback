@@ -133,6 +133,13 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // 教學歷程「待確認」：每日行事曆排程看不出身分的行程先放這裡，
+    // 由本人在 teaching.html 勾選講師／進修／行政／不列入後才寫進 teaching_records。
+    // status = pending（待勾選）或 dismissed（不列入，留著避免排程重複放回來）
+    match /teaching_pending/{document} {
+      allow read, write: if isAdmin();
+    }
+
     // 教學歷程「公開版」（teaching-public.html）：任何人可讀，只有本人能寫
     // 由 teaching.html 的「🌐 發布公開版」逐筆複製而來，且只複製去識別化欄位：
     // 日期／時間／名稱／身分／類別／形式／對象／人數／時數／地點／教學反思／感謝狀

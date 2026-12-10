@@ -181,6 +181,31 @@ button { font-family: inherit; }
 .addbtn.pub { background: #0b6e4f; box-shadow: 0 3px 10px rgba(11,110,79,.3); }
 .addbtn.pub:hover { background: #075239; }
 
+/* ── 行事曆待確認 ── */
+.pend-box { background: #fff; border: 2px solid var(--amber); border-radius: 14px; padding: 14px 16px; margin-bottom: 16px; box-shadow: 0 2px 10px rgba(185,119,14,.12); }
+.pend-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.pend-head b { font-size: 1rem; color: var(--amber); }
+.pend-head .cnt { font-size: .72rem; font-weight: 800; background: var(--amber-l); color: var(--amber); border-radius: 8px; padding: 2px 9px; }
+.pend-head .tgl { margin-left: auto; border: none; background: none; color: var(--gray); font-size: .8rem; cursor: pointer; font-weight: 700; font-family: inherit; }
+.pend-hint { font-size: .78rem; color: var(--gray); margin-bottom: 10px; line-height: 1.6; }
+.pend-row { display: grid; grid-template-columns: 1fr auto; gap: 10px 14px; align-items: center; border-top: 1px dashed var(--line); padding: 10px 2px; }
+.pend-row.picked { background: #fffaf0; }
+.pend-row .t { font-weight: 800; font-size: .92rem; line-height: 1.45; }
+.pend-row .m { font-size: .74rem; color: var(--gray); margin-top: 2px; }
+.pend-row .note { font-size: .74rem; color: var(--amber); margin-top: 3px; }
+.pend-opts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.pend-opts label { display: inline-flex; align-items: center; gap: 5px; border: 1.5px solid var(--line); border-radius: 9px; padding: 5px 10px; font-size: .8rem; font-weight: 700; cursor: pointer; user-select: none; color: var(--gray); background: #fff; }
+.pend-opts input { width: 16px; height: 16px; margin: 0; cursor: pointer; }
+.pend-opts label.on { border-color: var(--navy); color: var(--navy); background: var(--blue-l); }
+.pend-opts label.on.o-stud { border-color: var(--purple); color: var(--purple); background: var(--purple-l); }
+.pend-opts label.on.o-admin { border-color: var(--amber); color: var(--amber); background: var(--amber-l); }
+.pend-opts label.on.o-skip { border-color: #95a5a6; color: #7f8c8d; background: #f2f4f4; }
+.pend-foot { display: flex; gap: 10px; align-items: center; justify-content: flex-end; border-top: 1px dashed var(--line); padding-top: 10px; }
+.pend-foot .sum { font-size: .78rem; color: var(--gray); margin-right: auto; }
+.pend-foot button { border: none; border-radius: 10px; padding: 9px 18px; font-size: .88rem; font-weight: 800; cursor: pointer; font-family: inherit; background: var(--navy); color: #fff; }
+.pend-foot button:disabled { opacity: .4; cursor: default; }
+@media (max-width: 860px) { .pend-row { grid-template-columns: 1fr; } .pend-opts { justify-content: flex-start; } }
+
 /* ── 發布公開版 ── */
 .pub-note { background: var(--blue-l); border-radius: 12px; padding: 12px 14px; font-size: .85rem; line-height: 1.75; color: var(--navy); margin-bottom: 14px; }
 .pub-note b { color: var(--rose); }
@@ -412,6 +437,7 @@ button { font-family: inherit; }
         <button class="addbtn pub" id="pubBtn">🌐 發布公開版</button>
         <button class="addbtn" id="addBtn">＋ 新增教學紀錄</button>
       </div>
+      <div id="pendBox"></div>
       <div class="filter-note" id="filterNote"></div>
       <div id="recList"></div>
       </div>
@@ -589,6 +615,10 @@ const WD = ["日","一","二","三","四","五","六"];
 
 let records = [];       // 全部紀錄（含 id）
 let unsub = null;
+let pending = [];       // 行事曆待確認身分的行程（teaching_pending，status=pending）
+let unsubPend = null;
+let pendPick = {};      // 勾選暫存：{ pendingId: "講師" | "學生" | "教學行政" | "skip" }
+let pendOpen = true;
 let editingId = null;   // 編輯中的 doc id
 let calCursor = new Date(); calCursor.setDate(1);
 let selDate = "";       // 月曆點選的日期 yyyy-mm-dd，空字串 = 不過濾
@@ -618,6 +648,7 @@ onAuthStateChanged(auth, user => {
     $("denied").style.display = user ? "block" : "none";
     if (user) signOut(auth);
     if (unsub) { unsub(); unsub = null; }
+    if (unsubPend) { unsubPend(); unsubPend = null; }
   }
 });
 
@@ -627,6 +658,11 @@ function subscribe() {
     records = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     renderAll();
   }, e => { console.error(e); toast("讀取資料失敗：" + e.code); });
+  if (unsubPend) unsubPend();
+  unsubPend = onSnapshot(collection(db, "teaching_pending"), snap => {
+    pending = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.status !== "dismissed");
+    renderPending();
+  }, e => console.error("讀取待確認失敗", e));
 }
 
 /* ── 小工具 ── */
@@ -1448,6 +1484,118 @@ $("delBtn").onclick = async () => {
   } catch (e) { console.error(e); toast("刪除失敗：" + (e.code || e.message)); }
 };
 
+/* ══════════ 行事曆待確認（teaching_pending）══════════
+   每日排程（tools/teaching-sync）掃到看不出身分的行程，先放進 teaching_pending；
+   這裡讓本人勾「講師／進修／行政／不列入」，按確認後：
+   - 講師／進修／行政 → 寫進 teaching_records（帶 gmailMsgId 防重複），並刪掉待確認
+   - 不列入 → status 改 dismissed（保留，避免排程隔天又放回來） */
+const PEND_OPTS = [
+  { v: "講師",     label: "講師", cls: "" },
+  { v: "學生",     label: "進修", cls: "o-stud" },
+  { v: "教學行政", label: "行政", cls: "o-admin" },
+  { v: "skip",     label: "不列入", cls: "o-skip" },
+];
+
+function renderPending() {
+  const box = $("pendBox");
+  // 已被處理掉的項目不要殘留勾選
+  Object.keys(pendPick).forEach(id => { if (!pending.some(p => p.id === id)) delete pendPick[id]; });
+  if (!pending.length) { box.innerHTML = ""; return; }
+  const list = [...pending].sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.timeStart || "").localeCompare(b.timeStart || ""));
+  const picked = Object.keys(pendPick).length;
+  box.innerHTML = `
+    <div class="pend-box">
+      <div class="pend-head">
+        <b>📥 行事曆待確認身分</b><span class="cnt">${list.length} 筆</span>
+        <button class="tgl" id="pendTgl">${pendOpen ? "收合 ▴" : "展開 ▾"}</button>
+      </div>
+      ${pendOpen ? `
+      <div class="pend-hint">每日排程從行事曆找到、但看不出你是去授課、進修還是開會的行程。每筆勾一個身分，按「確認」才會寫入；「不列入」之後也不會再出現。</div>
+      ${list.map(p => {
+        const d = p.date ? new Date(p.date + "T00:00:00") : null;
+        return `<div class="pend-row${pendPick[p.id] ? " picked" : ""}" data-pid="${esc(p.id)}">
+          <div>
+            <div class="t">${esc(p.title || "（無標題）")}</div>
+            <div class="m">${esc(p.date || "")}${d ? `（週${WD[d.getDay()]}）` : ""}${p.timeStart ? " " + esc(p.timeStart) + (p.timeEnd ? "–" + esc(p.timeEnd) : "") : ""}${p.location ? " · 📍" + esc(p.location) : ""}</div>
+            ${p.note ? `<div class="note">💡 ${esc(p.note)}</div>` : ""}
+          </div>
+          <div class="pend-opts">${PEND_OPTS.map(o => `
+            <label class="${o.cls}${pendPick[p.id] === o.v ? " on" : ""}">
+              <input type="checkbox" data-v="${o.v}" ${pendPick[p.id] === o.v ? "checked" : ""}>${o.label}
+            </label>`).join("")}
+          </div>
+        </div>`;
+      }).join("")}
+      <div class="pend-foot">
+        <span class="sum">${picked ? `已勾選 ${picked} 筆` : "尚未勾選"}</span>
+        <button id="pendGo" ${picked ? "" : "disabled"}>確認 ${picked || ""} 筆</button>
+      </div>` : ""}
+    </div>`;
+
+  $("pendTgl").onclick = () => { pendOpen = !pendOpen; renderPending(); };
+  // 同一筆只能選一個身分：勾一個就取消其他；再點同一個則取消
+  box.querySelectorAll(".pend-row").forEach(row => {
+    const pid = row.dataset.pid;
+    row.querySelectorAll("input[type=checkbox]").forEach(cb => {
+      cb.onchange = () => {
+        if (cb.checked) pendPick[pid] = cb.dataset.v; else delete pendPick[pid];
+        renderPending();
+      };
+    });
+  });
+  if ($("pendGo")) $("pendGo").onclick = confirmPending;
+}
+
+function pendingToRecord(p, role) {
+  const cat = role === "教學行政" ? "教學會議"
+            : p.suggestCategory || (role === "學生" ? "演講／課程" : "其他");
+  return {
+    title: p.title || "", date: p.date || "",
+    timeStart: p.timeStart || "", timeEnd: p.timeEnd || "",
+    role, category: cat, method: p.suggestMethod || "",
+    audiences: [], audienceCount: 0, hours: 0,
+    location: p.location || "", content: "",
+    materials: [], feedbacks: [], files: [], certs: [], photos: [], matFiles: [],
+    reflection: "", source: "gcal", gmailMsgId: "gcal_" + p.eventId,
+  };
+}
+
+async function confirmPending() {
+  const picks = Object.entries(pendPick);
+  if (!picks.length) return;
+  $("pendGo").disabled = true;
+  let added = 0, skipped = 0;
+  try {
+    for (const [pid, choice] of picks) {
+      const p = pending.find(x => x.id === pid);
+      if (!p) continue;
+      if (choice === "skip") {
+        if (DEMO) pending = pending.filter(x => x.id !== pid);
+        else await updateDoc(doc(db, "teaching_pending", pid), { status: "dismissed", decidedAt: serverTimestamp() });
+        skipped++;
+      } else {
+        const rec = pendingToRecord(p, choice);
+        const dup = records.some(r => r.gmailMsgId === rec.gmailMsgId);
+        if (DEMO) {
+          if (!dup) records.unshift({ ...rec, id: "demo-" + Math.random().toString(36).slice(2) });
+          pending = pending.filter(x => x.id !== pid);
+        } else {
+          if (!dup) await addDoc(collection(db, "teaching_records"), { ...rec, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+          await deleteDoc(doc(db, "teaching_pending", pid));
+        }
+        added++;
+      }
+      delete pendPick[pid];
+    }
+    if (DEMO) { records.sort((a, b) => b.date.localeCompare(a.date)); renderAll(); renderPending(); }
+    toast(`已加入 ${added} 筆${skipped ? `、不列入 ${skipped} 筆` : ""} ✓`);
+  } catch (e) {
+    console.error(e);
+    toast("確認失敗：" + (e.code || e.message));
+    renderPending();
+  }
+}
+
 /* ══════════ 發布公開版（teaching_public 集合 → teaching-public.html）══════════ */
 /* 只複製去識別化欄位；名單 rosterText/files、回饋 feedbacks、照片 photos、
    教材 materials/matFiles、教學內容 content 一律不進公開集合。
@@ -2130,7 +2278,16 @@ if (DEMO) {
       materials:[], files:[], certs:[{name:"研習證明.png", path:"", url:"logo.png", size:52000}],
       feedbacks:[], reflection:"分組演練的帶法可借鏡到自己的 TRM 課程。" },
   ];
+  pending = [
+    { id:"gcal_demo1", eventId:"demo1", title:"醫學教育委員會", date:"2026-12-08", timeStart:"08:10", timeEnd:"09:10",
+      location:"竹北第一會議室", note:"教學相關委員會，通常算教學行政", status:"pending" },
+    { id:"gcal_demo2", eventId:"demo2", title:"2026 Post-AMEE 研討會", date:"2026-11-21", timeStart:"13:00", timeEnd:"17:00",
+      location:"生醫醫院-5F第一會議室", note:"看不出是去分享還是去聽", status:"pending" },
+    { id:"gcal_demo3", eventId:"demo3", title:"The Silent Oath（Zoom webinar）", date:"2026-11-26", timeStart:"22:00", timeEnd:"23:00",
+      location:"線上", status:"pending" },
+  ];
   renderAll();
+  renderPending();
 }
 </script>
 </body>

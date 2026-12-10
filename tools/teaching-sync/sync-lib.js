@@ -64,6 +64,58 @@ async function listRecords(tok) {
   }));
 }
 
+async function listPending(tok) {
+  const u = new URL(BASE + "/teaching_pending");
+  u.searchParams.set("pageSize", "300");
+  const j = await (await fetch(u, { headers: { Authorization: "Bearer " + tok } })).json();
+  if (j.error) throw new Error(JSON.stringify(j.error));
+  return (j.documents || []).map(d => ({
+    id: d.name.split("/").pop(),
+    ...Object.fromEntries(Object.entries(d.fields || {}).map(([a, b]) => [a, decode(b)])),
+  }));
+}
+
+/* 把「看不出身分」的行程放進 teaching_pending，等本人在網站上勾選
+   items: [{ eventId, title, date, timeStart, timeEnd, location, note,
+             suggestCategory?, suggestMethod? }]
+   doc id = "gcal_<eventId>"；已在待確認（含已標不列入）或已在 teaching_records 的都略過 */
+async function addPending(tok, items) {
+  const [records, pend] = await Promise.all([listRecords(tok), listPending(tok)]);
+  const inRecords = new Set(records.map(r => r.gmailMsgId).filter(Boolean));
+  const inPending = new Set(pend.map(p => p.id));
+  const now = new Date().toISOString();
+  const writes = [], added = [], skipped = [];
+  for (const it of items) {
+    const key = "gcal_" + it.eventId;
+    if (inRecords.has(key) || records.some(r => r.date === it.date && r.title === it.title)) {
+      skipped.push(it.date + " " + it.title + "（已在教學紀錄）"); continue;
+    }
+    if (inPending.has(key)) { skipped.push(it.date + " " + it.title + "（已在待確認或已標不列入）"); continue; }
+    const f = {
+      eventId: it.eventId, title: it.title, date: it.date,
+      timeStart: it.timeStart || "", timeEnd: it.timeEnd || "",
+      location: it.location || "", note: it.note || "", status: "pending",
+    };
+    if (it.suggestCategory) f.suggestCategory = it.suggestCategory;
+    if (it.suggestMethod) f.suggestMethod = it.suggestMethod;
+    writes.push({ update: {
+      name: `projects/${PROJECT}/databases/(default)/documents/teaching_pending/${key}`,
+      fields: { ...Object.fromEntries(Object.entries(f).map(([k, v]) => [k, encode(v)])),
+                createdAt: { timestampValue: now } },
+    } });
+    added.push(it.date + " " + it.title);
+  }
+  if (writes.length) {
+    const res = await fetch(BASE + ":commit", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" },
+      body: JSON.stringify({ writes }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+  }
+  return { added, skipped };
+}
+
 const newId = () => {
   const cs = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
   return Array.from(crypto.randomBytes(20)).map(b => cs[b % cs.length]).join("");
@@ -72,13 +124,16 @@ const newId = () => {
 /* items: [{ eventId, title, date, timeStart, timeEnd, role, category, method,
              audiences, location, content }] */
 async function addRecords(tok, items) {
-  const existing = await listRecords(tok);
+  const [existing, pend] = await Promise.all([listRecords(tok), listPending(tok)]);
   const seen = new Set(existing.map(r => r.gmailMsgId).filter(Boolean));
+  const dismissed = new Set(pend.filter(p => p.status === "dismissed").map(p => p.id));
   const now = new Date().toISOString();
   const writes = [], added = [], skipped = [];
   for (const it of items) {
     const key = "gcal_" + it.eventId;
     if (seen.has(key)) { skipped.push(it.date + " " + it.title); continue; }
+    // 使用者在網站上標過「不列入」的，排程不可再加回來
+    if (dismissed.has(key)) { skipped.push(it.date + " " + it.title + "（使用者標記不列入）"); continue; }
     // 同日同名也視為重複（手動建過、或日曆事件換了 id）
     if (existing.some(r => r.date === it.date && r.title === it.title)) {
       skipped.push(it.date + " " + it.title + "（同日同名已存在）"); continue;
@@ -110,4 +165,4 @@ async function addRecords(tok, items) {
   return { added, skipped };
 }
 
-module.exports = { getToken, listRecords, addRecords, BASE };
+module.exports = { getToken, listRecords, addRecords, listPending, addPending, BASE };
