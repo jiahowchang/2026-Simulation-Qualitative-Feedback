@@ -1680,7 +1680,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/fireba
 import { getFirestore, doc, setDoc, getDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp,
          collection, addDoc, getDocs, query, orderBy }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
 const firebaseConfig = {
@@ -1708,7 +1708,22 @@ async function ensureUserDoc(user){
   } else { updateDoc(uref, {lastLogin:Date.now()}).catch(()=>{}); }
   return snap.data();
 }
+// 手機（iOS Safari / Android）彈窗登入常被擋 → 改用轉址登入；桌機維持彈窗體驗較好
+const IS_MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+  (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);  // iPadOS 偽裝桌面
+async function doGoogleLogin(){
+  const provider = new GoogleAuthProvider();
+  if (IS_MOBILE){ await signInWithRedirect(auth, provider); return; }   // 轉址：回來後 onAuthStateChanged 接手
+  try{ await signInWithPopup(auth, provider); }
+  catch(e){
+    // 桌機彈窗被擋 / 取消 / 不支援 → 自動退回轉址
+    if (/popup|cancelled|operation-not-supported/i.test(e.code||"")) await signInWithRedirect(auth, provider);
+    else throw e;
+  }
+}
 if (auth){
+  // 轉址登入返回時先收結果（失敗訊息會顯示在登入畫面）
+  getRedirectResult(auth).catch(e=>{ const m=$("cgMsg"); if(m) m.textContent="登入失敗："+(e.code||e.message); });
   onAuthStateChanged(auth, async (user)=>{
     authUser = user; meApproved = false;
     if (user){ try{ const u = await ensureUserDoc(user); meApproved = !!u.approved; }catch(e){} }
@@ -1722,7 +1737,7 @@ function showCtrlLogin(mode){
     $("cgLogout").onclick = ()=> signOut(auth);
   } else {
     $("ctrlAuthBody").innerHTML = `<p style="color:#bbb;margin:16px 0 22px">教師控制台需登入。新帳號需管理員審核。</p><button id="cgLogin" style="padding:14px 26px;background:#fff;color:#000;border:none;border-radius:12px;font-size:16px;font-weight:700;cursor:pointer">使用 Google 登入</button><div id="cgMsg" style="color:#ff9f0a;margin-top:14px;min-height:18px"></div>`;
-    $("cgLogin").onclick = async ()=>{ try{ await signInWithPopup(auth, new GoogleAuthProvider()); }catch(e){ $("cgMsg").textContent="登入失敗："+(e.code||e.message); } };
+    $("cgLogin").onclick = async ()=>{ $("cgMsg").textContent=""; try{ await doGoogleLogin(); }catch(e){ $("cgMsg").textContent="登入失敗："+(e.code||e.message); } };
   }
 }
 function renderCtrlGate(){

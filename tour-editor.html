@@ -202,7 +202,7 @@ import { MarkersPlugin } from '@photo-sphere-viewer/markers-plugin';
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 const firebaseConfig = {
@@ -231,6 +231,16 @@ async function ensureUserDoc(user){
 }
 function gateView(html){ $("authBody").innerHTML = html; }
 function hideGate(){ $("authGate").style.display = "none"; }
+// 手機彈窗登入常被擋 → 改轉址；桌機維持彈窗
+const IS_MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+  (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
+async function doGoogleLogin(){
+  const provider = new GoogleAuthProvider();
+  if(IS_MOBILE){ await signInWithRedirect(auth, provider); return; }
+  try{ await signInWithPopup(auth, provider); }
+  catch(e){ if(/popup|cancelled|operation-not-supported/i.test(e.code||"")) await signInWithRedirect(auth, provider); else throw e; }
+}
+if(auth) getRedirectResult(auth).catch(e=>{ const m=$("agMsg"); if(m) m.textContent="登入失敗："+(e.code||e.message); });
 if(!auth){ hideGate(); }   // 連不上 auth 時不擋（與 SimMonitor 同策略）
 else onAuthStateChanged(auth, async (user)=>{
   if(!user){
@@ -238,7 +248,7 @@ else onAuthStateChanged(auth, async (user)=>{
     gateView(`<p style="margin:0 0 18px">編輯教案需教師帳號登入；新帳號需管理員審核（與 SimMonitor 後台同一套帳號）。</p>
       <button id="agLogin" style="padding:13px 26px;background:#fff;color:#000;border:0;border-radius:12px;font-size:16px;font-weight:700;cursor:pointer">使用 Google 登入</button>
       <div id="agMsg" style="color:#f59e0b;margin-top:12px;min-height:18px"></div>`);
-    $("agLogin").onclick = async ()=>{ try{ await signInWithPopup(auth, new GoogleAuthProvider()); }catch(e){ $("agMsg").textContent="登入失敗："+(e.code||e.message); } };
+    $("agLogin").onclick = async ()=>{ $("agMsg").textContent=""; try{ await doGoogleLogin(); }catch(e){ $("agMsg").textContent="登入失敗："+(e.code||e.message); } };
     return;
   }
   let approved=false;
